@@ -69,17 +69,57 @@
     revealables.forEach(function (el) { el.classList.add('in'); });
   }
 
-  // Placeholder form handling
-  document.querySelectorAll('form[data-placeholder]').forEach(function (form) {
+  // Request Service forms (homepage, contact): sent to GoHighLevel by js/leads.js
+  var L = window.AMLeads;
+  document.querySelectorAll('form[data-lead-form]').forEach(function (form) {
+    var btn = form.querySelector('[type="submit"]');
+    var err = form.querySelector('.form-error');
+    var original = btn.textContent;
+    var el = form.elements;
+    if (L) L.bindPhone(el.phone);
+
+    function showError(html, field) {
+      err.innerHTML = html;
+      err.hidden = false;
+      if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); }
+    }
+
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var btn = form.querySelector('[type="submit"]');
-      var original = btn ? btn.textContent : '';
-      if (btn) { btn.textContent = 'Request sent ✓'; btn.disabled = true; }
-      form.reset();
-      setTimeout(function () {
-        if (btn) { btn.textContent = original; btn.disabled = false; }
-      }, 3200);
+      if (btn.disabled) return;
+      err.hidden = true;
+      el.phone.removeAttribute('aria-invalid');
+      if (!L) { showError('We couldn\u2019t send your request. Please call us at <a href="tel:+18009302476">800-930-2476</a>.'); return; }
+      if (!L.validPhone(el.phone.value)) { showError('Please enter a 10-digit US phone number.', el.phone); return; }
+
+      var name = el.name.value.trim();
+      var parts = name.split(/\s+/);
+      var details = el.message ? el.message.value.trim() : '';
+      var data = L.payload({
+        name: name, first_name: parts.shift(), last_name: parts.join(' '),
+        email: el.email.value, phone: el.phone.value,
+        // GHL maps only the service field, so the details go with it.
+        service: el.service.value + (details ? ' | Details: ' + details : ''),
+        message: details,
+        page: form.getAttribute('data-lead-form'),
+        trade: el.service.value === 'Electrical' ? 'Electrical' : '',
+        form_source: 'Website: ' + form.getAttribute('data-lead-form'),
+        spam_check: L.spamCheck(el.company_website.value)
+      }, form);
+      data.landing_page = location.origin + location.pathname;   // GHL tags the contact with this, as on the landing pages
+
+      btn.disabled = true;
+      btn.textContent = 'Sending\u2026';
+      L.submit(data).then(function () {
+        form.hidden = true;
+        var ok = document.getElementById('request-sent');
+        ok.hidden = false;
+        ok.focus();
+      }).catch(function () {
+        btn.disabled = false;
+        btn.textContent = original;
+        showError(L.errorHTML());
+      });
     });
   });
 
